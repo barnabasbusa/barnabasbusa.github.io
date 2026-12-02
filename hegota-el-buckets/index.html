@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hegotá EL Scope Buckets</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* layout: header, then a four-column board (three cumulative buckets + parked), stacking on narrow screens */
+:root {
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --sunken: #e9ebf0;
+  --ink: #161a22;
+  --muted: #5a6373;
+  --line: #d9dde5;
+  --accent: #2c5bd1;
+  --b1: #0b8573;
+  --b2: #a86400;
+  --b3: #6447cf;
+  --out: #6b7382;
+  --good: #1c7d45;
+  --warn: #9a6200;
+  --crit: #b93426;
+  --shadow: 0 1px 2px rgba(20, 28, 45, .08);
+  --lift: 0 12px 28px rgba(20, 28, 45, .22);
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e1015;
+    --surface: #181b23;
+    --sunken: #12141a;
+    --ink: #e7e9ee;
+    --muted: #98a1b1;
+    --line: #2a2f3b;
+    --accent: #86a8ff;
+    --b1: #3ccab3;
+    --b2: #e7a640;
+    --b3: #a995ff;
+    --out: #8a93a3;
+    --good: #55c988;
+    --warn: #e2aa45;
+    --crit: #f27d70;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    --lift: 0 14px 32px rgba(0, 0, 0, .6);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1015;
+  --surface: #181b23;
+  --sunken: #12141a;
+  --ink: #e7e9ee;
+  --muted: #98a1b1;
+  --line: #2a2f3b;
+  --accent: #86a8ff;
+  --b1: #3ccab3;
+  --b2: #e7a640;
+  --b3: #a995ff;
+  --out: #8a93a3;
+  --good: #55c988;
+  --warn: #e2aa45;
+  --crit: #f27d70;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  --lift: 0 14px 32px rgba(0, 0, 0, .6);
+}
+
+* { box-sizing: border-box; }
+html { font-size: clamp(12px, .5vw + .95vh, 21px); }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1rem/1.35 var(--body);
+  padding: 8px 16px 10px;
+  display: flex;
+  flex-direction: column;
+}
+body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  flex: none;
+}
+.top h1 { font: 600 1.538rem/1.1 var(--display); letter-spacing: .01em; margin: 0; }
+.top p { margin: 2px 0 0; color: var(--muted); font-size: 0.923rem; max-width: 90ch; }
+.top p i { font-style: normal; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+button.act {
+  font: 500 0.923rem/1 var(--body);
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+button.act:hover { border-color: var(--accent); color: var(--accent); }
+button.act.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button.act.primary:hover { color: var(--bg); filter: brightness(1.08); }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .7fr);
+  gap: .6rem;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+@media (max-width: 620px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.col {
+  --c: var(--out);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--c);
+  border-radius: 8px;
+  padding: .6rem .5rem .5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-height: 100%;
+  transition: border-color .12s, background .12s;
+}
+.col[data-col="b1"] { --c: var(--b1); }
+.col[data-col="b2"] { --c: var(--b2); }
+.col[data-col="b3"] { --c: var(--b3); }
+.col.over { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, var(--sunken)); }
+.col-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 0 2px; }
+.col-kicker {
+  font: 600 0.769rem/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--c);
+}
+.col-head h2 { font: 600 1.231rem/1.15 var(--display); margin: 0; }
+.ship {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.885rem;
+  color: var(--muted);
+}
+.ship input {
+  flex: 1;
+  min-width: 0;
+  font: 500 0.923rem/1.2 var(--body);
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  border-radius: 4px;
+  padding: 1px 3px;
+}
+.ship input:hover, .ship input:focus { border-color: var(--line); background: var(--surface); }
+.stats { font-size: 0.885rem; color: var(--muted); padding: 0 2px; font-variant-numeric: tabular-nums; }
+.stats b { font: 600 0.885rem/1 var(--mono); color: var(--ink); }
+
+.list { display: flex; flex-direction: column; gap: .35rem; min-height: 34px; overflow-y: auto; flex: 1; }
+.list:empty::after {
+  content: "Drop EIPs here";
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.923rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--c);
+  border-radius: 6px;
+  position: relative;
+  flex: 1 1 auto;
+  max-height: calc(var(--rows, 1) * 4.6rem);
+  padding: .3rem .5rem .3rem .3rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 4px;
+  align-items: center;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.card.bundle { border-left-width: 6px; border-left-style: double; }
+.card.placeholder { opacity: .35; border-style: dashed; }
+.card.ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  box-shadow: var(--lift);
+  transform: rotate(1.2deg);
+}
+.grip {
+  touch-action: none;
+  color: var(--muted);
+  font: 600 0.923rem/1.5 var(--mono);
+  letter-spacing: -2px;
+  padding: 0 4px 0 1px;
+  cursor: grab;
+}
+.move {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  right: 3px;
+  top: 2px;
+  padding-left: 6px;
+  background: var(--surface);
+  opacity: 0;
+}
+.card:hover .move, .card:focus-within .move { opacity: 1; }
+@media (hover: none) { .move { position: static; opacity: 1; grid-column: 1 / -1; justify-self: end; } }
+body.is-dragging .move { opacity: 0; }
+.move button {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 0.846rem/1 var(--mono);
+  cursor: pointer;
+  padding: 0;
+}
+.move button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.move button:disabled { opacity: .3; cursor: default; }
+
+.eips { display: flex; flex-direction: column; justify-content: space-evenly; gap: .2rem; min-width: 0; height: 100%; }
+.eip { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.eip + .eip { border-top: 1px dashed var(--line); padding-top: 2px; }
+.eip-num {
+  font: 600 0.885rem/1.4 var(--mono);
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.eip-num:hover { color: var(--accent); text-decoration: underline; }
+.eip-title { flex: 1 1 0; min-width: 0; font-weight: 500; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.meta { display: flex; gap: 3px; align-items: center; flex: none; }
+.chip {
+  font: 500 0.769rem/1 var(--mono);
+  padding: .18em .4em;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.chip.crit { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 45%, transparent); }
+.chip.devnet { color: var(--b1); border-color: color-mix(in srgb, var(--b1) 45%, transparent); }
+.chip.pfi { color: var(--muted); border-style: dashed; }
+.chip.sfi { color: var(--bg); background: var(--good); border-color: var(--good); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 1rem;
+  padding: 9px 14px;
+  border-radius: 7px;
+  box-shadow: var(--lift);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+.toast.show { opacity: 1; }
+.export { margin-top: 18px; display: none; flex-direction: column; gap: 6px; }
+.export.show { display: flex; }
+.export label { font-size: 1rem; color: var(--muted); }
+.export textarea {
+  width: 100%;
+  min-height: 220px;
+  font: 400 0.962rem/1.5 var(--mono);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+.details { display: none; grid-column: 2 / -1; font-size: 0.885rem; color: var(--muted); padding: 4px 0 2px; line-height: 1.4; }
+.details b { color: var(--ink); font-weight: 500; }
+.card.open .details { display: block; }
+.on-touch { display: none; }
+@media (hover: none) {
+  .on-hover { display: none; }
+  .on-touch { display: inline; }
+}
+@media (max-width: 760px) {
+  html { font-size: 15px; }
+  html, body { height: auto; }
+  body { display: block; padding: 10px 10px 24px; }
+  header.top { display: block; margin-bottom: 10px; }
+  .top h1 { font-size: 1.4rem; }
+  .top p { font-size: 0.9rem; line-height: 1.6; }
+  .actions { margin-top: 8px; }
+  .actions .act { flex: 1; padding: 10px; }
+  .board { display: flex; flex-direction: column; gap: 14px; }
+  .col { max-height: none; padding: 0 8px 8px; }
+  .col-head {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--sunken);
+    margin: 0 -8px; padding: 8px 10px 4px;
+    border-radius: 8px 8px 0 0;
+  }
+  .stats { padding: 0 2px 4px; }
+  .list { overflow: visible; flex: none; gap: 6px; }
+  .card { max-height: none; flex: none; padding: 6px 6px 6px 2px; align-items: start; }
+  .grip { font-size: 1.1rem; padding: 6px 8px 6px 4px; line-height: 1; }
+  .eip { flex-wrap: wrap; row-gap: 3px; padding: 2px 0; }
+  .eip-title { flex-basis: calc(100% - 3.5rem); -webkit-line-clamp: 3; line-clamp: 3; }
+  .meta { flex-basis: 100%; flex-wrap: wrap; }
+  .eip-num { min-width: 3rem; }
+  .move, .card:hover .move { position: absolute; right: 6px; bottom: 6px; top: auto; opacity: 1; padding: 0; background: none; gap: 8px; }
+  .move button { width: 42px; height: 32px; font-size: 1.05rem; border-radius: 6px; }
+  .eip:last-child .meta { min-height: 32px; padding-right: 100px; }
+  .card.open .eip:last-child .meta { padding-right: 0; }
+  .details { padding-right: 100px; min-height: 38px; }
+  .ship input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Hegotá EL scope buckets</h1>
+    <p>ACDE draft, 3 Dec 2026. Drag cards between buckets; double-edged cards are bundles. <span class="on-hover">Hover for full title, champion and notes.</span><span class="on-touch">Tap a card for champion and notes; use the arrows or drag ⋮⋮ to move it.</span> <i class="chip sfi">SFI</i> <i class="chip pfi">PFI</i> (rest CFI) · <i class="chip devnet">b2</i> in bogota-2 · <i class="chip good">3.0</i> AVG · <i class="chip">S22</i> STEEL</p>
+  </div>
+  <div class="actions">
+    <button class="act primary" id="copy" type="button">Copy as Markdown</button>
+    <button class="act" id="reset" type="button">Reset</button>
+  </div>
+</header>
+
+<main class="board" id="board"></main>
+
+<div class="export" id="export">
+  <label for="export-text">Copying was blocked here. Select the text below and copy it.</label>
+  <textarea id="export-text" readonly></textarea>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const COLS = [
+  { id: 'b1', kicker: 'Bucket 1', name: 'Frames only', ship: 'June 2027', bucket: true },
+  { id: 'b2', kicker: 'Bucket 2 = 1 +', name: 'Frames + cleanup', ship: 'September 2027', bucket: true },
+  { id: 'b3', kicker: 'Bucket 3 = 2 +', name: 'Everything', ship: 'December 2027', bucket: true },
+  { id: 'out', kicker: 'Parked', name: 'Not in Hegotá', ship: '', bucket: false }
+];
+
+const E = (n, title, champ, avg, steel, devnet, stage) => ({ n, title, champ, avg, steel, devnet, stage: stage || 'CFI' });
+
+const ITEMS = [
+  { id: 'i8141', col: 'b1', note: 'Headliner.', eips: [E(8141, 'Frame Transaction', 'Felix L., lightclient', null, 38, true, 'SFI')] },
+  { id: 'i8250', col: 'b1', note: 'Requires 8141.', eips: [E(8250, 'Keyed Nonces for Frame Transactions', 'soispoke', 3.0, 22, true)] },
+  { id: 'i8272', col: 'b1', note: 'Requires 8141.', eips: [E(8272, 'Recent Roots for Frame Transactions', 'soispoke', 3.0, 14, true)] },
+  { id: 'i7906', col: 'b1', note: 'Requires 8141.', eips: [E(7906, 'Transaction Assertions via State Diff Opcode', 'Alex F.', 3.0, 23, true)] },
+  { id: 'i8298', col: 'b1', note: 'Frames-adjacent. First to move out if June gets tight.', eips: [
+    E(8298, 'SETCODEFROM Code Reuse Instruction', 'Ben A.', 2.0, null, true),
+    E(8151, 'Account Code Restricted ecRecover', 'lightclient', 2.2, null, true)] },
+  { id: 'i8077', col: 'b1', note: 'Networking only, no fork activation. Fixes frame transaction propagation in the public mempool.', eips: [E(8077, 'eth/XX - announce transactions with nonce', 'Csaba K.', 1.8, null, false)] },
+
+  { id: 'i8253', col: 'b2', note: 'One-time state fix that removes a runtime check.', eips: [E(8253, 'Bump nonce of zero-nonce storage accounts', 'Jochem B.', 2.7, null, true)] },
+  { id: 'i4758', col: 'b2', note: 'Only as ready as TCREATE, which is in no devnet yet.', eips: [
+    E(4758, 'Deactivate SELFDESTRUCT', 'Peter M.', 1.6, 8, true),
+    E(8360, 'TCREATE Opcode', 'Milos', 2.7, null, false)] },
+  { id: 'i7668', col: 'b2', note: 'Pure removal.', eips: [E(7668, 'Remove bloom filters', 'Jochem B.', 2.8, 2, false)] },
+  { id: 'i3298', col: 'b2', note: 'Pure removal. Also changes the 8141 refund settlement.', eips: [E(3298, 'Remove storage-clear refund and refund cap', 'Jochem B.', 2.5, 6, false)] },
+  { id: 'i8116', col: 'b2', note: 'Receipt change, natural alongside 7668.', eips: [E(8116, 'Replace cumulative receipt fields', 'Etan K.', 1.7, null, false)] },
+  { id: 'i7709', col: 'b2', note: 'Simplifies stateless execution. Low support, costly to test.', eips: [E(7709, 'Read BLOCKHASH from Storage and Update Cost', 'Ignacio H.', 1.8, 17, false)] },
+
+  { id: 'i8131', col: 'b3', note: '8279 requires 8131, so the pair cannot be split.', eips: [
+    E(8279, 'Block Access List Byte Floor', 'Toni W.', 2.2, 22, false),
+    E(8131, 'Unified Transaction Content Floor', 'Toni W.', 2.5, null, false)] },
+  { id: 'i5920', col: 'b3', note: 'New feature, cheap to test.', eips: [E(5920, 'PAY opcode', 'Jochem B.', 2.3, 8, false)] },
+  { id: 'i7979', col: 'b3', note: 'New EVM feature, lowest support.', eips: [E(7979, 'Call and Return Opcodes for the EVM', 'Greg C.', 1.3, null, false)] },
+  { id: 'i8163', col: 'b3', note: 'Trivial, but low support.', eips: [E(8163, 'Reserve EXTENSION (0xae) opcode', 'Piotr D.', 1.6, null, false)] },
+  { id: 'i7907', col: 'b3', note: 'PFI, not yet CFI. Gas metering for code loading beyond 24KB.', eips: [E(7907, 'Meter Contract Code Size', 'Ben A.', null, null, false, 'PFI')] },
+  { id: 'i8368', col: 'b3', note: 'PFI, not yet CFI. Re-derives the EIP-8037 cost per state byte for a new gas limit.', eips: [E(8368, 'CPSB Recalibration for New Gas Limit', 'Maria S.', null, null, false, 'PFI')] },
+  { id: 'i8372', col: 'b3', note: 'PFI, not yet CFI. Requires EIP-8037.', eips: [E(8372, 'Normalized state gas limit', 'Anders E.', null, null, false, 'PFI')] }
+];
+
+const KEY = 'hegota-el-buckets-v1';
+const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+const board = document.getElementById('board');
+
+function defaults() {
+  const cols = {};
+  COLS.forEach(c => { cols[c.id] = ITEMS.filter(i => i.col === c.id).map(i => i.id); });
+  const ship = {};
+  COLS.forEach(c => { ship[c.id] = c.ship; });
+  return { cols, ship };
+}
+
+function load() {
+  const d = defaults();
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (!s || !s.cols) return d;
+    const seen = new Set();
+    const cols = {};
+    COLS.forEach(c => {
+      cols[c.id] = (s.cols[c.id] || []).filter(id => byId[id] && !seen.has(id) && seen.add(id));
+    });
+    ITEMS.forEach(i => { if (!seen.has(i.id)) cols[i.col].push(i.id); });
+    if (s.ship && s.ship.b2 === 'Q3 2027 (placeholder)') delete s.ship.b2;
+    return { cols, ship: Object.assign(d.ship, s.ship || {}) };
+  } catch (e) {
+    return d;
+  }
+}
+
+let state = load();
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function avgClass(a) { return a >= 2.5 ? 'good' : a >= 2 ? 'warn' : 'crit'; }
+
+const stacked = window.matchMedia('(max-width: 760px)');
+const touch = window.matchMedia('(hover: none)');
+let lastDrag = 0;
+
+function cardFor(item) {
+  const card = el('article', 'card' + (item.eips.length > 1 ? ' bundle' : ''));
+  card.dataset.id = item.id;
+  card.style.setProperty('--rows', item.eips.length);
+  card.title = item.eips.map(e => 'EIP-' + e.n + ' ' + e.title + ' (' + e.champ + ')').join('\n') + (item.note ? '\n' + item.note : '');
+
+  const grip = el('span', 'grip', '⋮⋮');
+  grip.setAttribute('aria-hidden', 'true');
+  const eips = el('div', 'eips');
+  item.eips.forEach(e => {
+    const row = el('div', 'eip');
+    const num = el('a', 'eip-num', String(e.n));
+    num.href = 'https://eips.ethereum.org/EIPS/eip-' + e.n;
+    num.target = '_blank';
+    num.rel = 'noopener';
+    num.draggable = false;
+    num.setAttribute('aria-label', 'EIP-' + e.n);
+    const meta = el('div', 'meta');
+    if (e.stage !== 'CFI') meta.append(el('span', 'chip ' + e.stage.toLowerCase(), e.stage));
+    if (e.devnet) meta.append(el('span', 'chip devnet', 'b2'));
+    if (e.avg != null) meta.append(el('span', 'chip ' + avgClass(e.avg), e.avg.toFixed(1)));
+    if (e.steel != null) meta.append(el('span', 'chip', 'S' + e.steel));
+    row.append(num, el('span', 'eip-title', e.title), meta);
+    eips.append(row);
+  });
+  const move = el('div', 'move');
+  const prev = el('button', '', stacked.matches ? '↑' : '←');
+  prev.type = 'button';
+  prev.dataset.dir = '-1';
+  prev.setAttribute('aria-label', 'Move to the previous bucket');
+  const next = el('button', '', stacked.matches ? '↓' : '→');
+  next.type = 'button';
+  next.dataset.dir = '1';
+  next.setAttribute('aria-label', 'Move to the next bucket');
+  move.append(prev, next);
+  const details = el('div', 'details');
+  item.eips.forEach(e => {
+    const line = el('div');
+    line.append(el('b', '', 'EIP-' + e.n), document.createTextNode(' · ' + e.champ));
+    details.append(line);
+  });
+  if (item.note) details.append(el('div', '', item.note));
+  card.append(grip, eips, details, move);
+  return card;
+}
+
+function render() {
+  board.textContent = '';
+  COLS.forEach(c => {
+    const col = el('section', 'col');
+    col.dataset.col = c.id;
+    const head = el('div', 'col-head');
+    head.append(el('div', 'col-kicker', c.kicker), el('h2', '', c.name));
+    if (c.bucket) {
+      const ship = el('label', 'ship');
+      ship.append(el('span', '', 'Ship by'));
+      const input = el('input');
+      input.type = 'text';
+      input.id = 'ship-' + c.id;
+      input.value = state.ship[c.id] || '';
+      input.addEventListener('input', () => { state.ship[c.id] = input.value; save(); });
+      ship.append(input);
+      head.append(ship);
+    } else {
+      head.append(el('div', 'ship', 'Out of scope.'));
+    }
+    const stats = el('div', 'stats');
+    stats.id = 'stats-' + c.id;
+    const list = el('div', 'list');
+    state.cols[c.id].forEach(id => list.append(cardFor(byId[id])));
+    col.append(head, stats, list);
+    board.append(col);
+  });
+  refresh();
+}
+
+function tally(ids) {
+  let eips = 0, steel = 0;
+  ids.forEach(id => byId[id].eips.forEach(e => { eips++; steel += e.steel || 0; }));
+  return { eips, steel };
+}
+
+function refresh() {
+  let cum = { eips: 0, steel: 0 };
+  COLS.forEach((c, idx) => {
+    const t = tally(state.cols[c.id]);
+    const box = document.getElementById('stats-' + c.id);
+    box.textContent = '';
+    const put = (...parts) => parts.forEach((p, k) => box.append(k % 2 ? p : el('b', '', p)));
+    if (c.bucket) {
+      cum = { eips: cum.eips + t.eips, steel: cum.steel + t.steel };
+      if (idx === 0) put(cum.eips + ' EIPs', ' · ', 'STEEL ' + cum.steel);
+      else put(cum.eips + ' EIPs', ' (+' + t.eips + ') · ', 'STEEL ' + cum.steel, ' (+' + t.steel + ')');
+    } else {
+      put(t.eips + ' EIPs', ' · ', 'STEEL ' + t.steel);
+    }
+    const cards = board.querySelectorAll('.col[data-col="' + c.id + '"] .card');
+    cards.forEach(card => {
+      card.querySelector('[data-dir="-1"]').disabled = idx === 0;
+      card.querySelector('[data-dir="1"]').disabled = idx === COLS.length - 1;
+    });
+  });
+}
+
+function readDom() {
+  COLS.forEach(c => {
+    state.cols[c.id] = [...board.querySelectorAll('.col[data-col="' + c.id + '"] .list > .card')].map(n => n.dataset.id);
+  });
+  save();
+  refresh();
+}
+
+board.addEventListener('click', e => {
+  const btn = e.target.closest('.move button');
+  if (!btn) {
+    const card = e.target.closest('.card');
+    if (card && !e.target.closest('a, input') && (touch.matches || stacked.matches) && Date.now() - lastDrag > 300) card.classList.toggle('open');
+    return;
+  }
+  const card = btn.closest('.card');
+  const from = COLS.findIndex(c => c.id === card.closest('.col').dataset.col);
+  const to = COLS[from + Number(btn.dataset.dir)];
+  if (!to) return;
+  board.querySelector('.col[data-col="' + to.id + '"] .list').append(card);
+  readDom();
+  card.querySelector('[data-dir="' + btn.dataset.dir + '"]').focus();
+});
+
+let drag = null;
+
+board.addEventListener('pointerdown', e => {
+  const card = e.target.closest('.card');
+  if (!card || e.target.closest('button, a, input')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+  drag = { card, pid: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, ghost: null, dx: 0, dy: 0 };
+});
+
+function startDrag(e) {
+  const r = drag.card.getBoundingClientRect();
+  const g = drag.card.cloneNode(true);
+  g.classList.add('ghost');
+  g.style.width = r.width + 'px';
+  g.style.setProperty('--c', getComputedStyle(drag.card).getPropertyValue('--c'));
+  drag.dx = drag.x0 - r.left;
+  drag.dy = drag.y0 - r.top;
+  document.body.append(g);
+  drag.ghost = g;
+  drag.active = true;
+  drag.card.classList.add('placeholder');
+  document.body.classList.add('is-dragging');
+}
+
+window.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (!drag.active) {
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+    startDrag(e);
+  }
+  e.preventDefault();
+  if (e.clientY < 70) window.scrollBy(0, -Math.ceil((70 - e.clientY) / 4));
+  else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, Math.ceil((e.clientY - window.innerHeight + 70) / 4));
+  drag.ghost.style.left = (e.clientX - drag.dx) + 'px';
+  drag.ghost.style.top = (e.clientY - drag.dy) + 'px';
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const col = under && under.closest('.col');
+  board.querySelectorAll('.col.over').forEach(c => { if (c !== col) c.classList.remove('over'); });
+  if (!col) return;
+  col.classList.add('over');
+  const list = col.querySelector('.list');
+  const before = [...list.children].filter(c => c !== drag.card).find(c => {
+    const r = c.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2;
+  });
+  if (before) {
+    if (drag.card.nextElementSibling !== before || drag.card.parentNode !== list) list.insertBefore(drag.card, before);
+  } else if (list.lastElementChild !== drag.card) {
+    list.append(drag.card);
+  }
+}, { passive: false });
+
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.pid)) return;
+  if (drag.active) {
+    drag.ghost.remove();
+    drag.card.classList.remove('placeholder');
+    document.body.classList.remove('is-dragging');
+    board.querySelectorAll('.col.over').forEach(c => c.classList.remove('over'));
+    readDom();
+    lastDrag = Date.now();
+  }
+  drag = null;
+}
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+function markdown() {
+  const out = [];
+  COLS.forEach((c, idx) => {
+    const ids = state.cols[c.id];
+    if (!c.bucket && !ids.length) return;
+    const ship = c.bucket && state.ship[c.id] ? ' (ship by ' + state.ship[c.id] + ')' : '';
+    out.push('## ' + (c.bucket ? 'Bucket ' + (idx + 1) + ': ' : '') + c.name + ship);
+    if (c.bucket && idx > 0) out.push('Everything in bucket ' + idx + ', plus:');
+    if (!ids.length) out.push('- nothing added');
+    ids.forEach(id => {
+      const it = byId[id];
+      const names = it.eips.map(e => 'EIP-' + e.n + ' ' + e.title).join(' + ');
+      out.push('- ' + (it.eips.length > 1 ? 'Bundle: ' : '') + names);
+    });
+    out.push('');
+  });
+  return out.join('\n').trim() + '\n';
+}
+
+const toast = document.getElementById('toast');
+let toastTimer;
+function say(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+}
+
+document.getElementById('copy').addEventListener('click', () => {
+  const text = markdown();
+  const fallback = () => {
+    const box = document.getElementById('export');
+    const ta = document.getElementById('export-text');
+    ta.value = text;
+    box.classList.add('show');
+    ta.focus();
+    ta.select();
+  };
+  try {
+    navigator.clipboard.writeText(text).then(() => say('Buckets copied as Markdown'), fallback);
+  } catch (e) {
+    fallback();
+  }
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  state = defaults();
+  save();
+  render();
+  say('Back to the proposed buckets');
+});
+
+render();
+stacked.addEventListener('change', render);
+</script>
+</body>
+</html>
